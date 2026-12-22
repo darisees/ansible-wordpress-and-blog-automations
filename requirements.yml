@@ -1,4 +1,5 @@
 ---
 collections:
+  # Version 6 drops MariaDB support, which blog.yml needs
   - name: ansible.mysql
-    version: ">=4.2.1"
+    version: ">=4.2.1,<6.0.0"

@@ -114,7 +114,7 @@ ansible-playbook -i inventory.ini playbooks/blog.yml --ask-vault-pass
 - Each server ran its own database, so instances launched from an AMI did not share data. A shared database such as Amazon RDS would solve this.
 - The load balancers were placed in the private subnets, which were then routed to the internet gateway. Placing them in the public subnets would keep the target subnets private.
 - Only the admin login was patched. Other pages of the practice application still build queries from user input, so do not expose it to the internet.
-- The playbooks were cleaned up after the exam. The screenshots show the original run, and the current version has not been deployed to AWS.
+- The playbooks were cleaned up after the exam. The screenshots show the original run. The current version was tested on a local Ubuntu 24.04 system, not on AWS.
 
 ## Repository structure
 
