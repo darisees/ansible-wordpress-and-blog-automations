@@ -1,25 +1,8 @@
 # Job Sheets
 
-This directory contains the job sheets and supporting documentation used during the implementation of the Ansible deployment project.
+Step-by-step guides that explain what each playbook does and why.
 
-## Contents
+- [WordPress deployment](./wordpress.md)
+- [Blog deployment](./blog.md)
 
-### 1. WordPress Automation
-
-Documentation for the automated deployment and configuration of WordPress using the `wordpress.yml` playbook.
-
-The job sheet covers the steps required to prepare the target server and deploy the WordPress application using Ansible.
-
-### 2. Blog Deployment
-
-Documentation for the automated deployment and configuration of the blog application using the `blog.yml` playbook.
-
-The job sheet covers the steps required to prepare the target server and deploy the blog application using Ansible.
-
-## How to Use
-
-Each job sheet provides step-by-step instructions and supporting information for the corresponding Ansible playbook.
-
-Before following the job sheets, make sure the required AWS infrastructure, target servers, Ansible environment, and SSH access have been prepared.
-
-Refer to the main [README](../README.md) for an overview of the complete project and deployment workflow.
+Both guides assume that the servers already exist and that you have finished the setup in the [main README](../README.md#running-the-playbooks).
