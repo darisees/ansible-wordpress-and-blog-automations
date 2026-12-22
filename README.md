@@ -133,7 +133,3 @@ ansible-playbook -i inventory.ini playbooks/blog.yml --ask-vault-pass
 ```
 
 The full exam documentation, with a screenshot of every step, is in the [project slides (PDF, Indonesian)](./docs/Automate-Web-Deployment-with-Ansible-on-AWS.pdf).
-
-## License
-
-[MIT](./LICENSE)
