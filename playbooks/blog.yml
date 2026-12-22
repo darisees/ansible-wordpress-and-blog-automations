@@ -1,146 +1,143 @@
-- hosts: blog
-  become: yes
-  vars:
-    mysql_db_name: cyber23
-    mysql_user: cyber
-    mysql_user_pass: pass2023
-    mysql_root_pass: 19091Cyber
-    git_repo: "https://github.com/jonisetiyawan48/ukk_tkj_2.git"
-    web_root: "/var/www/html"
+---
+- name: Deploy blog application
+  hosts: blog
+  become: true
+
+  module_defaults:
+    ansible.mysql.mysql_db:
+      login_unix_socket: /var/run/mysqld/mysqld.sock
+    ansible.mysql.mysql_query:
+      login_unix_socket: /var/run/mysqld/mysqld.sock
+    ansible.mysql.mysql_user:
+      login_unix_socket: /var/run/mysqld/mysqld.sock
 
   tasks:
-    - name: Update package repository
-      apt:
-        update_cache: yes
-
-    - name: Install Apache, MariaDB, and PHP
-      apt:
+    - name: Install Apache, MariaDB, PHP, and Git
+      ansible.builtin.apt:
         name:
           - apache2
+          - git
           - mariadb-server
           - php
-          - php-mysqli
           - php-mbstring
+          - php-mysql
+          - python3-pymysql
         state: present
+        update_cache: true
 
-    - name: Start and enable Apache
-      service:
-        name: apache2
+    - name: Start and enable Apache and MariaDB
+      ansible.builtin.service:
+        name: "{{ item }}"
         state: started
-        enabled: yes
-
-    - name: Install Python MySQL library
-      apt:
-        name: python3-pymysql
-        state: present
-
-    - name: Start and enable MariaDB service
-      service:
-        name: mariadb
-        state: started
-        enabled: yes
-
-    - name: Update root password for MariaDB
-      mysql_user:
-        name: root
-        host: localhost
-        password: "{{ mysql_root_pass }}"
-        login_unix_socket: /var/run/mysqld/mysqld.sock
-        state: present
-
-    - name: Ensure MariaDB root password is set
-      mysql_user:
-        name: root
-        password: "{{ mysql_root_pass }}"
-        host: localhost
-        state: present
-        login_user: root
-        login_password: "{{ mysql_root_pass }}"
-        login_unix_socket: null
-        update_password: always
-      ignore_errors: yes
+        enabled: true
+      loop:
+        - apache2
+        - mariadb
 
     - name: Remove anonymous MariaDB users
-      mysql_user:
-        name: ''
-        host_all: yes
+      ansible.mysql.mysql_user:
+        name: ""
+        host_all: true
         state: absent
-        login_user: root
-        login_password: "{{ mysql_root_pass }}"
-        login_unix_socket: null
 
     - name: Remove test database
-      mysql_db:
+      ansible.mysql.mysql_db:
         name: test
         state: absent
-        login_user: root
-        login_password: "{{ mysql_root_pass }}"
-        login_unix_socket: null
 
-    - name: Disallow root login remotely
-      mysql_user:
-        name: root
-        host: '%'
-        state: absent
-        login_user: root
-        login_password: "{{ mysql_root_pass }}"
-
-    - name: Reload MySQL privileges
-      command: mysql -u root -p{{ mysql_root_pass }} -e "FLUSH PRIVILEGES;"
-
-    - name: Create .my.cnf file for root
-      copy:
-        dest: /root/.my.cnf
-        content: |
-          [client]
-          user=root
-          password={{ mysql_root_pass }}
-        mode: '0600'
-
-    - name: Create MySQL user
-      mysql_user:
-        name: "{{ mysql_user }}"
-        password: "{{ mysql_user_pass }}"
-        priv: "{{ mysql_db_name }}.*:ALL"
-        host: "localhost"
+    - name: Create blog database
+      ansible.mysql.mysql_db:
+        name: "{{ blog_db_name }}"
         state: present
-        login_user: root
-        login_password: "{{ mysql_root_pass }}"
-        login_unix_socket: null
 
-    - name: Create MySQL database
-      mysql_db:
-        name: "{{ mysql_db_name }}"
+    - name: Create blog database user
+      ansible.mysql.mysql_user:
+        name: "{{ blog_db_user }}"
+        password: "{{ blog_db_password }}"
+        priv: "{{ blog_db_name }}.*:ALL"
+        host: localhost
         state: present
-        login_user: root
-        login_password: "{{ mysql_root_pass }}"
-        login_unix_socket: null
+      no_log: true
 
-    - name: Check if web root directory exists
-      stat:
-        path: "{{ web_root }}"
-      register: web_root_stat
+    # update: false leaves an existing checkout alone, so the patch below is kept
+    - name: Clone blog application
+      ansible.builtin.git:
+        repo: "{{ blog_repo }}"
+        dest: "{{ web_root }}"
+        version: "{{ blog_version }}"
+        update: false
 
-    - name: Ensure web root directory is empty
-      command: rm -rf {{ web_root }}
-      when: web_root_stat.stat.exists and web_root_stat.stat.isdir
+    - name: Configure database connection
+      ansible.builtin.template:
+        src: koneksi.php.j2
+        dest: "{{ web_root }}/koneksi.php"
+        owner: root
+        group: www-data
+        mode: "0640"
+      no_log: true
 
-    - name: Clone Git repository if not present
-      git:
-        repo: "{{ git_repo }}"
-        dest: "{{ web_root }}/"
-        update: yes
+    - name: Patch SQL injection in the admin login
+      ansible.builtin.replace:
+        path: "{{ web_root }}/admin_login.php"
+        regexp: '^\s*\$username = mysqli_real_escape_string[\s\S]*?if \(mysqli_num_rows\(\$login\) == 0\) \{'
+        replace: |2-
+              $stmt = $conn->prepare("SELECT * FROM user WHERE password = ? AND username = ?");
+              $stmt->bind_param("ss", $_POST['password'], $_POST['username']);
+              $stmt->execute();
+              $result = $stmt->get_result();
 
-    - name: Import SQL file into database
-      mysql_db:
-        name: "{{ mysql_db_name }}"
+              if ($result->num_rows == 0) {
+
+    - name: Read the patched admin login
+      ansible.builtin.slurp:
+        src: "{{ web_root }}/admin_login.php"
+      register: admin_login
+
+    - name: Stop if the admin login is still vulnerable
+      ansible.builtin.assert:
+        that:
+          - "'$conn->prepare(' in (admin_login.content | b64decode)"
+          - "'mysqli_query(' not in (admin_login.content | b64decode)"
+        fail_msg: The SQL injection patch was not applied to admin_login.php.
+
+    - name: Count tables in the blog database
+      ansible.mysql.mysql_query:
+        query: SELECT COUNT(*) AS total FROM information_schema.tables WHERE table_schema = %s
+        positional_args:
+          - "{{ blog_db_name }}"
+      register: blog_tables
+
+    - name: Import initial data into an empty database
+      ansible.mysql.mysql_db:
+        name: "{{ blog_db_name }}"
         state: import
         target: "{{ web_root }}/db.sql"
+      when: blog_tables.query_result[0][0].total == 0
 
-    - name: Enable the new site configuration
-      command: a2ensite 000-default.conf
+    - name: Configure Apache virtual host
+      ansible.builtin.template:
+        src: vhost.conf.j2
+        dest: /etc/apache2/sites-available/000-default.conf
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Restart Apache
 
-    - name: Restart Apache to apply changes
-      service:
+    - name: Apply pending Apache restart
+      ansible.builtin.meta: flush_handlers
+
+    - name: Verify that the blog responds
+      ansible.builtin.uri:
+        url: http://localhost/
+        status_code: 200
+
+    - name: Verify that Git metadata is not public
+      ansible.builtin.uri:
+        url: http://localhost/.git/HEAD
+        status_code: 403
+
+  handlers:
+    - name: Restart Apache
+      ansible.builtin.service:
         name: apache2
         state: restarted

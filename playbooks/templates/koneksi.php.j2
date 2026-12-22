@@ -1,0 +1,9 @@
+<?php
+
+$host = "localhost";
+$user = '{{ blog_db_user }}';
+$pass = '{{ blog_db_password | replace("\\", "\\\\") | replace("'", "\\'") }}';
+$db   = '{{ blog_db_name }}';
+
+$conn = mysqli_connect($host, $user, $pass);
+mysqli_select_db($conn, $db);

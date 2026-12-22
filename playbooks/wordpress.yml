@@ -1,100 +1,121 @@
-- hosts: wordpress
-  become: yes
-  vars:
-    wp_db_name: wordpress
-    wp_user: wordpress
-    wp_user_pass: wordpress
-    wp_root_pass: 123wordpress
-    web_root: /var/www/wordpress
+---
+- name: Deploy WordPress
+  hosts: wordpress
+  become: true
+
+  module_defaults:
+    ansible.mysql.mysql_db:
+      login_unix_socket: /var/run/mysqld/mysqld.sock
+    ansible.mysql.mysql_user:
+      login_unix_socket: /var/run/mysqld/mysqld.sock
 
   tasks:
-    - name: Update package repository
-      apt:
-        update_cache: yes
-
     - name: Install Apache, MySQL, and PHP
-      apt:
+      ansible.builtin.apt:
         name:
           - apache2
           - mysql-server
           - php
           - php-mysql
+          - python3-pymysql
         state: present
+        update_cache: true
 
-    - name: Install Python MySQL dependencies
-      apt:
-        name: python3-pymysql
-        state: present
-
-    - name: Create MySQL WordPress user
-      mysql_user:
-        name: "{{ wp_user }}"
-        password: "{{ wp_user_pass }}"
-        priv: "{{ wp_db_name }}.*:ALL"
-        host: "%"
-        state: present
-        login_unix_socket: /var/run/mysqld/mysqld.sock
+    - name: Start and enable Apache and MySQL
+      ansible.builtin.service:
+        name: "{{ item }}"
+        state: started
+        enabled: true
+      loop:
+        - apache2
+        - mysql
 
     - name: Create WordPress database
-      mysql_db:
+      ansible.mysql.mysql_db:
         name: "{{ wp_db_name }}"
         state: present
-        login_user: "{{ wp_user }}"
-        login_password: "{{ wp_user_pass }}"
+
+    - name: Create WordPress database user
+      ansible.mysql.mysql_user:
+        name: "{{ wp_db_user }}"
+        password: "{{ wp_db_password }}"
+        priv: "{{ wp_db_name }}.*:ALL"
+        host: localhost
+        state: present
+      no_log: true
 
     - name: Download WordPress
-      get_url:
+      ansible.builtin.get_url:
         url: https://wordpress.org/latest.tar.gz
         dest: /tmp/wordpress.tar.gz
+        mode: "0644"
 
     - name: Extract WordPress
-      unarchive:
+      ansible.builtin.unarchive:
         src: /tmp/wordpress.tar.gz
-        dest: /var/www/
-        remote_src: yes
-
-    - name: Copy wp-config-sample.php to wp-config.php
-      command: cp /var/www/wordpress/wp-config-sample.php /var/www/wordpress/wp-config.php
-      args:
-        creates: /var/www/wordpress/wp-config.php
-
-    - name: Set permissions for WordPress directory
-      file:
-        path: "{{ web_root }}"
+        dest: "{{ web_root | dirname }}"
+        remote_src: true
         owner: www-data
         group: www-data
-        mode: '0755'
-        state: directory
+        creates: "{{ web_root }}/wp-includes/version.php"
+
+    - name: Check for existing WordPress salts
+      ansible.builtin.stat:
+        path: "{{ web_root }}/wp-salts.php"
+      register: wp_salts_file
+
+    - name: Generate unique keys and salts
+      ansible.builtin.uri:
+        url: https://api.wordpress.org/secret-key/1.1/salt/
+        return_content: true
+      register: wp_salts
+      when: not wp_salts_file.stat.exists
+      no_log: true
+
+    - name: Save WordPress salts
+      ansible.builtin.copy:
+        content: "<?php\n{{ wp_salts.content }}"
+        dest: "{{ web_root }}/wp-salts.php"
+        owner: root
+        group: www-data
+        mode: "0640"
+      when: not wp_salts_file.stat.exists
+      no_log: true
 
     - name: Configure wp-config.php
-      lineinfile:
-        path: /var/www/wordpress/wp-config.php
-        regexp: "{{ item.regexp }}"
-        line: "{{ item.line }}"
-      loop:
-        - { regexp: "DB_NAME", line: "define('DB_NAME', '{{ wp_db_name }}');" }
-        - { regexp: "DB_USER", line: "define('DB_USER', '{{ wp_user }}');" }
-        - { regexp: "DB_PASSWORD", line: "define('DB_PASSWORD', '{{ wp_user_pass }}');" }
-        - { regexp: "DB_HOST", line: "define('DB_HOST', 'localhost');" }
+      ansible.builtin.template:
+        src: wp-config.php.j2
+        dest: "{{ web_root }}/wp-config.php"
+        owner: root
+        group: www-data
+        mode: "0640"
+      no_log: true
 
-    - name: Update Apache VirtualHost for WordPress
-      replace:
-        path: /etc/apache2/sites-available/000-default.conf
-        regexp: 'DocumentRoot /var/www/html'
-        replace: 'DocumentRoot {{ web_root }}'
+    - name: Configure Apache virtual host
+      ansible.builtin.template:
+        src: vhost.conf.j2
+        dest: /etc/apache2/sites-available/000-default.conf
+        owner: root
+        group: root
+        mode: "0644"
       notify: Restart Apache
 
     - name: Enable Apache mod_rewrite
-      command: a2enmod rewrite
+      ansible.builtin.command:
+        cmd: a2enmod rewrite
+        creates: /etc/apache2/mods-enabled/rewrite.load
       notify: Restart Apache
 
-    - name: Restart Apache to apply changes
-      service:
-        name: apache2
-        state: restarted
+    - name: Apply pending Apache restart
+      ansible.builtin.meta: flush_handlers
+
+    - name: Verify that WordPress responds
+      ansible.builtin.uri:
+        url: http://localhost/
+        status_code: 200
 
   handlers:
     - name: Restart Apache
-      service:
+      ansible.builtin.service:
         name: apache2
         state: restarted

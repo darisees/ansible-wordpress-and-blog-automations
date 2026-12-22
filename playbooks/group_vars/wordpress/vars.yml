@@ -1,0 +1,5 @@
+---
+wp_db_name: wordpress
+wp_db_user: wordpress
+wp_db_password: "{{ vault_wp_db_password }}"
+web_root: /var/www/wordpress

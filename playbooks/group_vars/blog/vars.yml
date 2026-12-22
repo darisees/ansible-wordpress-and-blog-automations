@@ -1,0 +1,8 @@
+---
+blog_db_name: cyber23
+blog_db_user: cyber
+blog_db_password: "{{ vault_blog_db_password }}"
+blog_repo: https://github.com/jonisetiyawan48/ukk_tkj_2.git
+# Pinned, so the security patch always applies to the code it was written for.
+blog_version: e625ed3ee59a7b9d9d664ebb682e96c71911cdb7
+web_root: /var/www/blog
