@@ -1,0 +1,8 @@
+# Real inventory, secrets and keys stay on the control node
+inventory.ini
+vault.yml
+.vault_pass
+*.pem
+*.ppk
+*.retry
+.ansible/

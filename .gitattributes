@@ -1,0 +1,8 @@
+* text=auto
+*.yml text eol=lf
+*.j2 text eol=lf
+*.ini text eol=lf
+*.example text eol=lf
+*.md text eol=lf
+*.png binary
+*.pdf binary
