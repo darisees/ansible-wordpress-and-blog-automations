@@ -1,0 +1,26 @@
+name: Ansible Lint
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Install Ansible tooling
+        run: |
+          pip install ansible-lint
+          ansible-galaxy collection install -r requirements.yml
+      - name: Lint playbooks
+        run: ansible-lint playbooks/
+      - name: Check playbook syntax
+        run: ansible-playbook -i inventory.example.ini --syntax-check playbooks/*.yml
