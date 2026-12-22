@@ -1,297 +1,139 @@
-# Ansible WordPress & Blog Automation
+# Ansible WordPress & Blog Automation on AWS
 
-Automated web deployment project using Ansible on AWS EC2.
+Two web applications deployed on AWS: the network, load balancers, and Auto Scaling were built in the AWS Console, and every server was configured with Ansible.
 
-## 📌 Overview
+This was a group project for the vocational competency exam (*Uji Kompetensi Keahlian*, UKK) at SMK Telkom Malang, completed in May 2025 by a team of three using an AWS Academy Learner Lab account.
 
-This repository contains the Ansible playbooks and project documentation for an automated web deployment project using AWS and Ansible.
+![WordPress and the blog application served through their load balancers](./docs/screenshots/deployed-sites.png)
 
-The project was developed as a final examination project at SMK Telkom Malang, focusing on deploying and configuring WordPress and a blog application on AWS EC2 instances. Ansible was used to automate server and application configuration, including web server, database, PHP, and application setup.
+## Architecture
 
-The project also covers supporting infrastructure and deployment components, including AWS networking, Load Balancer, Auto Scaling, and basic web security testing and vulnerability patching.
+![AWS deployment architecture](./docs/AWS-ansible-deployment-architecture.png)
 
-## 🏗️ Architecture
+One EC2 instance, `AnsibleNode`, acts as the control node. It connects over SSH to two target servers that have no public IP address, and visitors reach the applications only through an Application Load Balancer.
 
-The overall deployment architecture is illustrated below.
+### Servers
 
-![AWS Ansible Deployment Architecture](./docs/AWS-ansible-deployment-architecture.png)
+All instances ran Ubuntu 24.04 LTS on `t2.micro` in `us-east-1`.
 
-The project uses AWS EC2 instances as the deployment environment, with `AnsibleNode` acting as the Ansible control node for configuring the target servers.
+| Instance | Role | Subnet | Inbound ports |
+| --- | --- | --- | --- |
+| `AnsibleNode` | Ansible control node | Public, `us-east-1a` | 22 |
+| `TargetCMS` | WordPress, Apache, MySQL | Private, `us-east-1a` | 22, 80 |
+| `TargetBlog` | PHP blog, Apache, MariaDB | Private, `us-east-1a` | 22, 80 |
 
-The infrastructure also includes AWS networking, Application Load Balancers, and Auto Scaling components to support the deployed applications.
+### Network
 
-## 🎯 Project Context
+The VPC uses `192.168.1.0/24`, split across two Availability Zones.
 
-This project was completed as a hands-on final examination project at SMK Telkom Malang.
+| Subnet | CIDR | Availability Zone |
+| --- | --- | --- |
+| Public 1 | `192.168.1.0/28` | `us-east-1a` |
+| Public 2 | `192.168.1.16/28` | `us-east-1b` |
+| Private 1 | `192.168.1.128/28` | `us-east-1a` |
+| Private 2 | `192.168.1.144/28` | `us-east-1b` |
 
-The project was carried out as a group, with each member working through the deployment workflow and gaining hands-on experience with the overall system.
+A NAT gateway in the first public subnet gave the target servers outbound access for installing packages.
 
-The main objective was to understand how web applications can be deployed and configured on cloud infrastructure while using automation to simplify server configuration and application setup.
+## What was built
 
-The deployment environment used AWS EC2 instances running Ubuntu, with one instance used as the Ansible control node and separate target instances for the WordPress and blog applications.
+### On AWS, through the Console
 
-## 🛠️ Technologies
+- **Network:** VPC, subnets, route tables, internet gateway, NAT gateway, and security groups
+- **Compute:** three EC2 instances, plus an AMI and a launch template for each target server
+- **Load balancing:** one internet-facing Application Load Balancer and target group per application
+- **Auto Scaling:** a group for WordPress, attached to its load balancer, with a minimum of 1 and a maximum of 2 instances
 
-- **AWS EC2** — Cloud compute instances
-- **AWS VPC** — Network infrastructure
-- **AWS Application Load Balancer** — Traffic distribution
-- **AWS Auto Scaling** — Instance scaling
-- **Ubuntu 24.04.2 LTS** — Server operating system
-- **Ansible** — Server and application automation
-- **Apache** — Web server
-- **MySQL / MariaDB** — Database
-- **PHP** — Application runtime
-- **SSH** — Remote server access
-- **Git** — Application source management
+![Both load balancers in the active state](./docs/screenshots/load-balancers.png)
 
-## 📁 Repository Structure
+To test the setup, the original target servers were stopped. The instances launched from the AMIs in `us-east-1b` kept both sites online.
 
-```text
-.
-├── docs/
-│   ├── aws-ansible-deployment-architecture.png
-│   └── Automate-Web-Deployment-with-Ansible-on-AWS.pdf
-│
-├── job-sheet/
-│   ├── Job Sheet Automating Blog.md
-│   ├── Job Sheet Automating WordPress.md
-│   └── README.md
-│
-├── playbooks/
-│   ├── wordpress.yml
-│   ├── wordpress.yml
-│   └── README.md
-│
-├── LICENSE
-│
-└── README.md
-```
+![Replacement instances running while the original targets are stopped](./docs/screenshots/auto-scaling-instances.png)
 
-### `docs/`
+### On the servers, with Ansible
 
-Contains the project architecture diagram and the original project documentation.
+| Playbook | What it does |
+| --- | --- |
+| [`wordpress.yml`](./playbooks/wordpress.yml) | Installs Apache, MySQL, and PHP, creates the database, then installs and configures WordPress |
+| [`blog.yml`](./playbooks/blog.yml) | Installs Apache, MariaDB, and PHP, creates the database, deploys the blog, patches its login, and imports the initial data |
 
-### `job-sheet/`
+![Play recap of both playbooks finishing without failures](./docs/screenshots/ansible-play-recap.png)
 
-Contains supporting job sheets and materials used during the project implementation.
+## Security testing
 
-### `playbooks/`
+The blog is a [deliberately vulnerable application](https://github.com/jonisetiyawan48/ukk_tkj_2) supplied for the exam. The task was to find and fix a weakness in it.
 
-Contains the Ansible playbooks used to automate the deployment and configuration of the target applications.
+1. **Discovery:** a `dirb` scan of the site found `admin.php`, which leads to the admin login page.
+2. **Exploit:** the login query was built directly from user input, so the payload `' OR 1=1 -- -` bypassed authentication.
+3. **Fix:** the query was rewritten as a prepared statement.
+4. **Retest:** the same payload no longer worked.
 
-## ⚙️ Ansible Playbooks
+During the exam the fix was made by hand on the server. It is now a task in `blog.yml`, so every deployment gets it, and the playbook stops if the patch was not applied.
 
-### WordPress — `wordpress.yml`
+## Running the playbooks
 
-The WordPress playbook automates the configuration required to deploy a WordPress application, including:
+You need a control node with Ansible (`ansible-core` 2.16 or newer) and SSH access to two Ubuntu 24.04 servers.
 
-- Updating the package repository
-- Installing Apache, MySQL, and PHP
-- Configuring the WordPress database
-- Downloading and configuring WordPress
-- Configuring the Apache web server
-- Applying the required application configuration
-
-### Blog — `blog.yml`
-
-The blog playbook automates the configuration of the blog application, including:
-
-- Updating the package repository
-- Installing Apache, MariaDB, and PHP
-- Configuring the application database
-- Cloning the blog application from a Git repository
-- Configuring the web server
-- Importing the required SQL data
-
-## 🚀 Deployment Workflow
-
-The deployment process was carried out through several stages.
-
-### 1. AWS Infrastructure Setup
-
-The initial infrastructure was prepared on AWS, including:
-
-- VPC and subnet configuration
-- Network routing
-- Security groups
-- EC2 instances
-
-The project used three main EC2 roles:
-
-- `AnsibleNode` — Ansible control node
-- `TargetCMS` — WordPress server
-- `TargetBlog` — Blog application server
-
-### 2. AnsibleNode Configuration
-
-The Ansible control node was accessed through SSH and prepared for automation.
-
-The system was updated and upgraded, followed by the installation and configuration of Ansible.
-
-### 3. Inventory Configuration
-
-The target servers were defined in an Ansible inventory file.
-
-The inventory grouped the target servers into WordPress and blog hosts.
-
-Example:
-
-```ini
-[wordpress]
-<wordpress-server>
-
-[blog]
-<blog-server>
-```
-
-SSH configuration was then used to allow Ansible to connect to the target instances.
-
-### 4. Connectivity Testing
-
-Before running the playbooks, connectivity between the Ansible control node and target servers was tested using the Ansible ping module.
-
-```bash
-ansible -i inventory.ini wordpress -m ping
-ansible -i inventory.ini blog -m ping
-```
-
-A successful connection returned a `pong` response from the target server.
-
-### 5. Application Deployment
-
-After the target servers were reachable, the corresponding playbooks were executed.
-
-For WordPress:
-
-```bash
-ansible-playbook -i inventory.ini playbooks/wordpress.yml
-```
-
-For the blog application:
-
-```bash
-ansible-playbook -i inventory.ini playbooks/blog.yml
-```
-
-The playbooks performed the required server and application configuration automatically.
-
-### 6. Load Balancer Configuration
-
-After the applications were deployed, Application Load Balancers were configured to provide access to the deployed applications.
-
-Target groups were configured for the EC2 instances and HTTP traffic was handled through port 80.
-
-### 7. Auto Scaling Configuration
-
-The WordPress infrastructure was also configured with an Auto Scaling Group.
-
-The workflow included creating an AMI, preparing a Launch Template, and configuring an Auto Scaling Group for the WordPress environment.
-
-This allowed the deployment to be tested in an automatically managed EC2 environment.
-
-## 🔐 Security Testing & Patching
-
-The project also included basic web security testing on the deployed blog application.
-
-Directory enumeration was performed to identify accessible endpoints. An SQL injection vulnerability was then identified in the application's login functionality.
-
-The vulnerable source code was analyzed and patched using prepared statements to prevent SQL injection.
-
-After the patch was applied, the SQL injection test was repeated and the vulnerability was no longer exploitable.
-
-This part of the project provided hands-on experience with basic vulnerability identification, source-code analysis, and application-level security patching.
-
-## 📚 Documentation
-
-The repository includes the original project documentation from the implementation phase.
-
-The documentation provides additional details and screenshots covering:
-
-- AWS infrastructure setup
-- VPC and networking configuration
-- EC2 deployment
-- AnsibleNode setup
-- Ansible inventory
-- Playbook development and execution
-- Load Balancer configuration
-- Auto Scaling configuration
-- Security testing
-- Vulnerability patching
-
-For the complete implementation documentation:
-
-[View Project Documentation](./docs/Automate-Web-Deployment-with-Ansible-on-AWS.pdf)
-
-## ❓ How to Use
-
-### Prerequisites
-
-- Ansible
-- Linux environment
-- Accessible target server(s)
-- SSH access to the target server(s)
-- Configured Ansible inventory
-- SSH authentication credentials
-
-### 1. Clone the Repository
+**1. Clone the repository and install the MySQL collection**
 
 ```bash
 git clone https://github.com/darisees/ansible-wordpress-and-blog-automations.git
 cd ansible-wordpress-and-blog-automations
+ansible-galaxy collection install -r requirements.yml
 ```
 
-### 2. Configure the Inventory
-
-Create or update `inventory.ini` with the target server information.
-
-Example:
-
-```ini
-[wordpress]
-<wordpress-ip> ansible_user=ubuntu ansible_ssh_private_key_file=/path/to/key.pem
-
-[blog]
-<blog-ip> ansible_user=ubuntu ansible_ssh_private_key_file=/path/to/key.pem
-```
-
-### 3. Test Connectivity
-
-Test the WordPress server:
+**2. Create the inventory, then fill in your server addresses and key path**
 
 ```bash
-ansible -i inventory.ini wordpress -m ping
+cp inventory.example.ini inventory.ini
 ```
 
-Test the blog server:
+**3. Create the password files, set your own passwords, and encrypt them**
 
 ```bash
-ansible -i inventory.ini blog -m ping
+cp playbooks/group_vars/wordpress/vault.yml.example playbooks/group_vars/wordpress/vault.yml
+cp playbooks/group_vars/blog/vault.yml.example playbooks/group_vars/blog/vault.yml
+# Edit both files before encrypting them
+ansible-vault encrypt playbooks/group_vars/*/vault.yml
 ```
 
-Make sure the target servers return a successful `pong` response.
-
-### 4. Run the Playbooks
-
-Deploy WordPress:
+**4. Test the connection and deploy**
 
 ```bash
-ansible-playbook -i inventory.ini wordpress.yml
+ansible -i inventory.ini all -m ping
+ansible-playbook -i inventory.ini playbooks/wordpress.yml --ask-vault-pass
+ansible-playbook -i inventory.ini playbooks/blog.yml --ask-vault-pass
 ```
 
-Deploy the blog application:
+`inventory.ini`, `vault.yml`, and private keys are ignored by Git.
 
-```bash
-ansible-playbook -i inventory.ini blog.yml
+## Limitations
+
+- The AWS resources were created by hand, so this repository does not contain infrastructure as code. The lab environment no longer exists.
+- The Auto Scaling Group had no scaling policy. It could replace a failed instance, but it did not add instances when traffic increased.
+- Each server ran its own database, so instances launched from an AMI did not share data. A shared database such as Amazon RDS would solve this.
+- The load balancers were placed in the private subnets, which were then routed to the internet gateway. Placing them in the public subnets would keep the target subnets private.
+- Only the admin login was patched. Other pages of the practice application still build queries from user input, so do not expose it to the internet.
+- The playbooks were cleaned up after the exam. The screenshots show the original run, and the current version has not been deployed to AWS.
+
+## Repository structure
+
+```text
+.
+├── .github/workflows/      # ansible-lint and syntax check
+├── docs/                   # Architecture diagram, screenshots, exam slides
+├── job-sheet/              # Step-by-step guides for each playbook
+├── playbooks/
+│   ├── group_vars/         # Variables and example password files
+│   ├── templates/          # Apache, WordPress, and blog configuration
+│   ├── blog.yml
+│   └── wordpress.yml
+├── inventory.example.ini
+└── requirements.yml
 ```
 
-The playbooks will perform the required server and application configuration according to their tasks.
+The full exam documentation, with a screenshot of every step, is in the [project slides (PDF, Indonesian)](./docs/Automate-Web-Deployment-with-Ansible-on-AWS.pdf).
 
-## Notes
+## License
 
-This repository represents a completed academic project and is intended primarily as a reference and portfolio of the implementation process.
-
-The original AWS environment used for the project is no longer active. Therefore, the IP addresses, DNS records, and AWS resources shown in the documentation are historical and are not intended for current deployment.
-
-The original inventory, SSH private key, and project-specific credentials are not included in this repository.
-
-The playbooks may require adjustments to the inventory, credentials, application sources, and infrastructure configuration before being used in a new environment.
+[MIT](./LICENSE)

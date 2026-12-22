@@ -1,46 +1,12 @@
-# Ansible Playbooks
+# Playbooks
 
-This directory contains Ansible playbooks used to automate the deployment and configuration of WordPress and a blog application.
+| File | Target group | Purpose |
+| --- | --- | --- |
+| `wordpress.yml` | `[wordpress]` | WordPress on Apache and MySQL |
+| `blog.yml` | `[blog]` | PHP blog on Apache and MariaDB, including the SQL injection patch |
 
-## Playbooks
+- `group_vars/<group>/vars.yml` holds the regular settings.
+- `group_vars/<group>/vault.yml` holds the passwords. Create it from `vault.yml.example` and encrypt it with `ansible-vault`.
+- `templates/` holds the configuration files that Ansible fills in and copies to the servers.
 
-### `wordpress.yml`
-
-Automates the deployment and configuration of WordPress, including:
-
-- Installing Apache, MySQL, and PHP
-- Configuring the WordPress database
-- Downloading and configuring WordPress
-- Configuring the Apache web server
-
-### `blog.yml`
-
-Automates the deployment and configuration of the blog application, including:
-
-- Installing Apache, MariaDB, and PHP
-- Configuring the application database
-- Cloning the blog application from a Git repository
-- Configuring the Apache web server
-- Importing the required SQL data
-
-## How to Run
-
-Before running the playbooks, make sure you have:
-
-- Ansible installed
-- An inventory file configured with the target server details
-- SSH access to the target servers
-
-From the repository root, run:
-
-```bash
-ansible-playbook -i inventory.ini wordpress.yml
-```
-
-For the blog application:
-
-```bash
-ansible-playbook -i inventory.ini blog.yml
-```
-
-The playbooks require a properly configured inventory and SSH credentials for the target servers.
+Both playbooks can be run again on the same server without deleting its data. See the [main README](../README.md#running-the-playbooks) for the setup steps.
